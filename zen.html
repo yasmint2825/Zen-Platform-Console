@@ -5397,13 +5397,13 @@ function bookingClosedHTML(b){
   const rows = (b.closed_dates || []).map((r, i) =>
     '<div class="list-row"><span><b>'+esc(closedRangeText(r))+'</b>'+(r.note ? ' <span class="note">\u00b7 '+esc(r.note)+'</span>' : '')+'</span>' +
     '<button class="btn btn-ghost btn-sm" onclick="removeBookingClosed('+i+')">Remove</button></div>').join('');
-  return '<p class="note" style="margin-top:0;">Zen won\u2019t book or offer any time on these days. Customers are told bookings are closed that day, are offered the nearest day that takes bookings, and hear walk-ins are welcome where your opening hours allow. Every other day is unchanged; the salon desk is not affected.' +
+  return '<p class="note" style="margin-top:0;">Zen won\u2019t book or offer any time on these days. These days work like a weekend: customers are told there are no bookings that day but walk-ins are welcome during your opening hours, and are offered the nearest day that takes bookings. Every other day is unchanged; the salon desk is not affected.' +
       (b.enabled ? '' : ' <b>WhatsApp booking is switched off at the moment, so these days only matter once it is on.</b>') + '</p>' +
     (rows ? '<div class="list">'+rows+'</div>' : '<p class="note">None \u2014 Zen takes bookings on every appointment day.</p>') +
     '<div class="list" style="margin-top:10px;">' +
       '<div class="list-row"><span>From</span><input id="bcFrom" type="date" min="'+today+'" value="'+today+'" style="width:auto;" onchange="if(el(\'bcTo\').value<this.value) el(\'bcTo\').value=this.value;"></div>' +
       '<div class="list-row"><span>To (same day for one day)</span><input id="bcTo" type="date" min="'+today+'" value="'+today+'" style="width:auto;"></div>' +
-      '<div class="list-row"><span>Reason customers will hear (optional)</span><input id="bcNote" type="text" maxlength="120" style="width:220px;"></div>' +
+      '<div class="list-row"><span>Reason customers will hear (optional, usually left blank)</span><input id="bcNote" type="text" maxlength="120" style="width:220px;"></div>' +
     '</div>' +
     '<button class="btn btn-s btn-sm" style="margin-top:8px;" onclick="addBookingClosed()">Add days</button>';
 }
