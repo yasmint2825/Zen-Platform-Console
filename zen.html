@@ -5379,6 +5379,51 @@ async function toggleAutoReply(checked){
   }
   await saveAutoReplySettings(checked);
 }
+// Days with no WhatsApp bookings (mw-booking 0.16.0). On these days the booking
+// assistant offers and books no time: it tells the parent bookings are closed
+// that day (with the reason, if given), offers the nearest day that takes
+// bookings, and says walk-ins are welcome only where the opening hours allow.
+// Every other day is unchanged, and the salon desk is not affected.
+let BOOKING_CLOSED = [];
+function dubaiToday(){ return new Date(Date.now() + 4*3600e3).toISOString().slice(0,10); }
+function closedRangeText(r){
+  const f = d => new Date(d+'T12:00:00Z').toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', timeZone:'UTC' });
+  return r.from === r.to ? f(r.from) : f(r.from) + ' \u2013 ' + f(r.to);
+}
+function bookingClosedHTML(b){
+  if (!b || !b.ok) return '<p class="note" style="color:#a02020;">'+esc((b && b.error) || 'Couldn\u2019t read the booking settings.')+'</p>';
+  if (!b.set_up) return '<p class="note" style="margin-top:0;">WhatsApp booking isn\u2019t set up for this business yet.</p>';
+  const today = dubaiToday();
+  const rows = (b.closed_dates || []).map((r, i) =>
+    '<div class="list-row"><span><b>'+esc(closedRangeText(r))+'</b>'+(r.note ? ' <span class="note">\u00b7 '+esc(r.note)+'</span>' : '')+'</span>' +
+    '<button class="btn btn-ghost btn-sm" onclick="removeBookingClosed('+i+')">Remove</button></div>').join('');
+  return '<p class="note" style="margin-top:0;">Zen won\u2019t book or offer any time on these days. Customers are told bookings are closed that day, are offered the nearest day that takes bookings, and hear walk-ins are welcome where your opening hours allow. Every other day is unchanged; the salon desk is not affected.' +
+      (b.enabled ? '' : ' <b>WhatsApp booking is switched off at the moment, so these days only matter once it is on.</b>') + '</p>' +
+    (rows ? '<div class="list">'+rows+'</div>' : '<p class="note">None \u2014 Zen takes bookings on every appointment day.</p>') +
+    '<div class="list" style="margin-top:10px;">' +
+      '<div class="list-row"><span>From</span><input id="bcFrom" type="date" min="'+today+'" value="'+today+'" style="width:auto;" onchange="if(el(\'bcTo\').value<this.value) el(\'bcTo\').value=this.value;"></div>' +
+      '<div class="list-row"><span>To (same day for one day)</span><input id="bcTo" type="date" min="'+today+'" value="'+today+'" style="width:auto;"></div>' +
+      '<div class="list-row"><span>Reason customers will hear (optional)</span><input id="bcNote" type="text" maxlength="120" style="width:220px;"></div>' +
+    '</div>' +
+    '<button class="btn btn-s btn-sm" style="margin-top:8px;" onclick="addBookingClosed()">Add days</button>';
+}
+async function saveBookingClosed(list, done){
+  const j = await call('set_booking_closed_dates', { closed_dates: list });
+  toast(j.ok ? done : j.error, j.ok ? 'ok' : 'err');
+  if (j.ok) whatsappSettingsPanel();
+}
+async function addBookingClosed(){
+  const from = el('bcFrom').value, to = el('bcTo').value, note = el('bcNote').value.trim();
+  if (!from || !to || to < from){ toast('Choose a from date and a to date on or after it.', 'err'); return; }
+  const entry = note ? { from, to, note } : { from, to };
+  await saveBookingClosed(BOOKING_CLOSED.concat([entry]), 'No bookings on ' + closedRangeText(entry));
+}
+async function removeBookingClosed(i){
+  const r = BOOKING_CLOSED[i]; if (!r) return;
+  if (!confirm('Open bookings again on ' + closedRangeText(r) + '?')) return;
+  await saveBookingClosed(BOOKING_CLOSED.filter((_, k) => k !== i), 'Bookings open again on ' + closedRangeText(r));
+}
+
 async function saveAutoReplySettings(enabledOverride){
   const enabled = enabledOverride!=null ? enabledOverride : (el('autoReplyOn') ? el('autoReplyOn').checked : true);
   const j = await call('set_auto_reply', {
@@ -5534,11 +5579,12 @@ async function waApplyMalformedFix(){
 async function whatsappSettingsPanel(){
   el('p-flow').innerHTML = '<button class="btn btn-ghost btn-sm" onclick="flowBack()" style="margin-bottom:16px;">\u2190 Back</button>' +
     '<h1 style="font-size:21px;">WhatsApp settings</h1><div class="loading-block"><span class="spin"></span>Reading your real settings\u2026</div>';
-  const [reply, room, templates, facts, priorities, mappings, settings] = await Promise.all([
+  const [reply, room, templates, facts, priorities, mappings, settings, bookingClosed] = await Promise.all([
     call('get_auto_reply_settings', {}), call('list_failed_sends', {days:1}), call('list_whatsapp_templates', {}),
     call('list_business_facts', {}), call('list_package_priority', {}), call('list_template_mappings', {}),
-    call('get_settings', {}),
+    call('get_settings', {}), call('get_booking_closed_dates', {}),
   ]);
+  BOOKING_CLOSED = bookingClosed && bookingClosed.ok ? (bookingClosed.closed_dates || []) : [];
   const cooldown = (HOME_CACHE.buckets && HOME_CACHE.buckets.cooldown_days) || 21;
   const connected = templates.ok; // the call itself needs real credentials to succeed
 
@@ -5574,6 +5620,8 @@ async function whatsappSettingsPanel(){
       '<div class="sechead" style="margin-top:14px;"><h2 style="font-size:14px;">Additional WhatsApp numbers</h2></div>' +
       '<p class="note" style="margin-top:0;">A second number can send its messages here too, even while staying connected elsewhere \u2014 only if you switch it on below.</p>' +
       '<div id="waSecondaryArea"><div class="loading-block"><span class="spin"></span></div></div>', true) +
+
+    section('WhatsApp booking \u2014 days with no bookings', bookingClosedHTML(bookingClosed), true) +
 
     section('Reply assistant \u2014 what it knows',
       '<p class="note" style="margin-top:0;">The assistant may only say what is listed below. Anything missing, it flags for a person rather than guessing \u2014 a wrong price sent over WhatsApp is a promise that has to be honoured or retracted.</p>' +
