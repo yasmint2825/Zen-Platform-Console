@@ -6273,7 +6273,103 @@ async function conversionReport(){
     (j.groups&&j.groups.length ? '<div class="sechead"><h2>By group</h2></div><div class="list">' +
       j.groups.map(g => '<div class="list-row"><span><b>'+esc(g.label)+'</b>'+(g.outbound?' <span class="badge">Campaign</span>':' <span class="badge on">Inbound</span>')+'</span>' +
         '<span class="sub">'+money(g.people)+' people \u00b7 '+money(g.came_back)+' came back'+(g.rate!=null?' \u00b7 '+g.rate+'%':'')+'</span></div>').join('') + '</div>' : '') +
-    (j.caveat ? '<p class="note">'+esc(j.caveat)+'</p>' : '');
+    (j.caveat ? '<p class="note">'+esc(j.caveat)+'</p>' : '') +
+    '<div id="wave-sec"></div>';
+  // Filled in after the page is up, deliberately. The figures above
+  // are what this page has always shown and they must not wait on, or
+  // be lost to, a newer call that might be slow or fail.
+  renderCampaignWaves();
+}
+
+// Per-send performance, under the 90-day totals above.
+//
+// The totals answer "does messaging work at all". They cannot answer
+// which send worked, and the gap between those two questions is not
+// small: win-back reads 4.3% all-time while its individual sends run
+// from 1.2% to 12.1%, and the best send in the data - the new-customer
+// offer of 14 October, 226 people, 56 back, 24.8%, AED 2,508 - is
+// invisible in any average.
+//
+// Two grains, decided per send rather than per campaign. Win-back and
+// nudge go out as deliberate waves worth rating one by one. Birthday
+// and the new-customer offer trickle out to a handful of people every
+// day, where a daily rate is noise - so those group by month. A
+// campaign that does both, as the new-customer offer does, gets its
+// big waves on their own lines and its trickle gathered beside them.
+function agoText(iso){
+  const t = Date.parse(iso);
+  if (!isFinite(t)) return 'recently';
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 60) return mins <= 1 ? 'a minute ago' : mins + ' minutes ago';
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs === 1 ? 'an hour ago' : hrs + ' hours ago';
+  const days = Math.round(hrs / 24);
+  return days === 1 ? 'yesterday' : days + ' days ago';
+}
+
+async function renderCampaignWaves(){
+  const box = el('wave-sec');
+  if (!box) return;
+  box.innerHTML = '<div class="sechead"><h2>Send by send</h2></div>' +
+    '<div class="loading-block"><span class="spin"></span>Reading each send\u2026</div>';
+
+  let j;
+  try { j = await call('get_campaign_waves', { window_days:30, limit:10 }); }
+  catch(e){ j = { ok:false, error:String(e && e.message || e) }; }
+
+  if (!j || !j.ok){
+    // Soft failure on purpose: an older mw-admin has no such action,
+    // and the page above it is still correct and still useful.
+    box.innerHTML = '<div class="sechead"><h2>Send by send</h2></div>' +
+      '<p class="note">Per-send figures aren\'t available yet' + (j && j.error ? ' \u2014 ' + esc(j.error) : '') + '.</p>';
+    return;
+  }
+  if (!j.campaigns || !j.campaigns.length){
+    box.innerHTML = '<div class="sechead"><h2>Send by send</h2></div>' +
+      '<p class="note">No sends recorded yet. This fills in the night after a campaign goes out.</p>';
+    return;
+  }
+
+  const pct = v => v == null ? '\u2014' : (Math.round(v*10)/10).toFixed(1) + '%';
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const when = w => w.grain === 'month'
+    ? MON[+w.sent_on.slice(5,7)-1] + ' ' + w.sent_on.slice(0,4) +
+      ' <span class="sub">\u00b7 ' + w.sends + (w.sends === 1 ? ' smaller send' : ' smaller sends') + '</span>'
+    : (+w.sent_on.slice(8,10)) + ' ' + MON[+w.sent_on.slice(5,7)-1] + ' ' + w.sent_on.slice(0,4);
+
+  box.innerHTML = '<div class="sechead"><h2>Send by send' +
+      tip('Each line is one send, or - for campaigns that go out to a few people daily - one month of them. A send whose 30 days are not yet up is marked still counting and is left out of the campaign average, because it has had less time to collect returns.') +
+    '</h2></div>' +
+    (j.computed_at ? '<p class="note" style="margin-top:-4px;">Worked out ' + esc(agoText(j.computed_at)) + ', refreshed every night. A send from today appears tomorrow.</p>' : '') +
+    j.campaigns.map(c =>
+      '<div class="sechead" style="margin-top:14px;"><h3 style="font-size:14px;">' +
+        esc(CAMPAIGN_LABELS[c.campaign_key] || c.campaign_key) +
+        (c.settled_rate != null
+          ? ' <span class="sub">\u00b7 ' + pct(c.settled_rate) + ' across ' + c.settled_waves + ' finished ' + (c.settled_waves === 1 ? 'send' : 'sends') + '</span>'
+          : ' <span class="sub">\u00b7 nothing finished yet</span>') +
+      '</h3></div>' +
+      '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">' +
+        '<tr style="color:var(--muted);font-size:10.5px;text-align:left;">' +
+          '<th style="padding:4px 6px;">Sent</th>' +
+          '<th style="padding:4px 6px;text-align:right;">People</th>' +
+          '<th style="padding:4px 6px;text-align:right;">Came back</th>' +
+          '<th style="padding:4px 6px;text-align:right;">Rate</th>' +
+          '<th style="padding:4px 6px;text-align:right;">Revenue</th></tr>' +
+        c.waves.map(w =>
+          '<tr style="border-top:1px solid var(--line);' + (w.window_closed ? '' : 'opacity:.72;') + '">' +
+            '<td style="padding:5px 6px;">' + when(w) +
+              (w.window_closed ? '' : ' <span class="badge">still counting, day ' + (w.days_elapsed == null ? '?' : w.days_elapsed) + ' of 30</span>') +
+            '</td>' +
+            '<td style="padding:5px 6px;text-align:right;">' + money(w.people) + '</td>' +
+            '<td style="padding:5px 6px;text-align:right;">' + money(w.returned) + '</td>' +
+            '<td style="padding:5px 6px;text-align:right;"><b>' + pct(w.return_rate_percent) + '</b></td>' +
+            '<td style="padding:5px 6px;text-align:right;">AED ' + money(Math.round(Number(w.revenue)||0)) + '</td>' +
+          '</tr>').join('') +
+        (c.waves_total > c.waves.length
+          ? '<tr><td colspan="5" style="padding:5px 6px;" class="sub">' + c.waves_total + ' send days in all; the most recent are shown.</td></tr>'
+          : '') +
+      '</table></div>').join('') +
+    (j.caveat ? '<p class="note">' + esc(j.caveat) + '</p>' : '');
 }
 
 function campaignDetail(id){
