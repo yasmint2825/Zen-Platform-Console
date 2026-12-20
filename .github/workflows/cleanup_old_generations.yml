@@ -1,9 +1,11 @@
 name: Cleanup old generated images
 
+# Triggered only by the Supabase cron job `mw-cleanup-generations`
+# (03:00 UTC). The `- cron: '0 3 * * *'` that used to sit here was the
+# same time as that job, so once the dispatch works both would run.
+# Timing lives in Zen migration 54.
 on:
-  schedule:
-    - cron: '0 3 * * *'   # daily at 03:00 UTC
-  workflow_dispatch: {}
+  workflow_dispatch: {}  # manual trigger from the Actions tab; also how the cron arrives
 
 jobs:
   cleanup:
