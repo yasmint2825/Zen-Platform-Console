@@ -1,12 +1,15 @@
 name: Daily intelligence findings
 
+# Triggered only by the Supabase cron job `mw-daily-intelligence`
+# (06:00 UTC, 10:00 Dubai), which posts run_workflow to mw-admin. It is
+# deliberately late in the chain: it reads the day's freshest
+# transaction data rather than racing ahead of the 00:45 sync.
+#
+# The `- cron: '0 6 * * *'` that used to sit here was the SAME time as
+# that Supabase job, so once the dispatch works both fire and the
+# findings are computed twice. Timing lives in Zen migration 54.
 on:
-  schedule:
-    # Daily, 06:00 UTC — after the 04:45 sync and 05:00 engagement agent
-    # runs, so this reads the day's freshest transaction data rather
-    # than racing ahead of it.
-    - cron: '0 6 * * *'
-  workflow_dispatch: {}  # lets you trigger a run manually from the Actions tab, useful while testing
+  workflow_dispatch: {}  # manual trigger from the Actions tab; also how the cron arrives
 
 jobs:
   daily-intelligence:

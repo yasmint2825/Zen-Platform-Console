@@ -1,19 +1,30 @@
 name: Score return probability
 
+# Triggered only by the Supabase cron job `mw-train-model` (01:15 UTC),
+# which posts run_workflow to mw-admin, which dispatches this. There is
+# no `schedule:` here on purpose - see below.
+#
+# The time matters more than the frequency, and the order within the
+# night matters most of all. An earlier arrangement scored at 03:00 UTC,
+# before the sync, so every score was computed on data that predated the
+# day's visits and a customer who came in yesterday was still scored as
+# though they hadn't. A later one scored at 05:20, ten minutes BEFORE
+# label_outcomes at 05:30, so every training run used labels computed a
+# day behind.
+#
+# The order is now set in one place, Zen migration 54, and runs before
+# 06:00 Dubai: sync 00:45 -> labels 01:05 -> scoring 01:15. Scores land
+# after the visits that inform them and after the labels that train on
+# them, and are in place for the agent run at 05:00 UTC.
+#
+# This file used to carry `- cron: '20 5 * * *'` as well. Two schedules
+# for one job is not redundancy, it is two jobs: once the dispatch works
+# both fire and two processes write predictions for the same customers.
+# GitHub also delivers scheduled runs late - 05:03 to 17:01 UTC observed
+# against this very 05:20 cron, and 2 December skipped entirely - so the
+# GitHub schedule could not hold the order above even on its own.
 on:
-  schedule:
-    # Daily at 05:20 UTC (09:20 Dubai).
-    #
-    # The time matters more than the frequency. The previous schedule ran
-    # at 03:00 UTC — before the 04:45 sync — so every score was computed
-    # on data that predated the day's visits, and a customer who came in
-    # yesterday was still scored as though they hadn't.
-    #
-    # Order is now: sync 04:45 → agent 05:00 → scoring 05:20. Scores land
-    # after the visits that should inform them, and are in place for the
-    # at-risk queue during the day and for tomorrow's agent run.
-    - cron: '20 5 * * *'
-  workflow_dispatch: {}  # manual trigger from the Actions tab
+  workflow_dispatch: {}  # manual trigger from the Actions tab; also how the cron arrives
 
 # A run that overlaps its predecessor would have two processes writing
 # predictions for the same customers.
